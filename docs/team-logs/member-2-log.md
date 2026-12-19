@@ -209,3 +209,18 @@
 ### Deferred
 - `FG-017` Task 4 dataset parity validation remains outstanding pending dataset availability.
 - `Contract 3` remains `DRAFT`; station alias merging remains inactive pending M1/M3 approval.
+
+---
+
+## FG-017 Task 4 Parity Validation Update — 2026-12-19
+
+- **Status:** `FG-017` = **real dataset parity BLOCKED / UNVERIFIED** (excluded ~280 MB datasets absent locally); **synthetic formula & rounding-tolerance parity PASSED (`113 passed` total)**.
+- **Dataset discovery:** `task4_multihorizon_dataset.parquet` and `ntes_up_bihar_candidates.parquet` are absent in this clone (excluded via `.gitignore`); only Task 4 scripts, `task4_report.md`, `task4_*.csv`, `audit_task4_multihorizon.json`, and 2 small forecast snapshot parquets exist locally.
+- **Artifacts added:**
+  - `backend/tests/ml/fixtures/synthetic_task4_h1_reference.json` *(labeled `SYNTHETIC_REFERENCE_FIXTURE`)*
+  - `backend/tests/ml/test_task4_parity_synthetic.py`
+  - `docs/FG-017_TASK4_PARITY_REPORT.md`
+- **Verification (`backend/.venv` from `backend/`):**
+  - `.venv/bin/python -m pytest -q`: **`113 passed, 1 warning in 1.96s`** (exit `0`; `StarletteDeprecationWarning`)
+  - `.venv/bin/python -m compileall -q app tests`: **exit `0`**
+  - `.venv/bin/python -m pip check`: **`No broken requirements found.`** (exit `0`)

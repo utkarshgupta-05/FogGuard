@@ -10,7 +10,7 @@ import sys
 import pandas as pd
 import pytest
 
-from backend.app.services.ml import (
+from app.services.ml import (
     H1Predictor,
     HistoricalSegmentRecord,
     HistoryIndex,
@@ -971,15 +971,19 @@ def test_origin_segment_persistence_fallback_and_single_stop_route() -> None:
 
 
 def test_public_import_does_not_load_fastapi_or_pydantic() -> None:
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parents[2]
     check_code = (
         "import sys; "
-        "import backend.app.services.ml; "
+        "import app.services.ml; "
         "bad = [m for m in ('fastapi', 'pydantic') if m in sys.modules]; "
         "assert not bad, f'Unexpected imports: {bad}'; "
         "assert not any('FogGuard-Data-Audit' in str(m) for m in sys.modules.values())"
     )
     proc = subprocess.run(
         [sys.executable, "-c", check_code],
+        cwd=backend_dir,
         capture_output=True,
         text=True,
         check=False,

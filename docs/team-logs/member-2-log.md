@@ -224,3 +224,11 @@
   - `.venv/bin/python -m pytest -q`: **`113 passed, 1 warning in 1.96s`** (exit `0`; `StarletteDeprecationWarning`)
   - `.venv/bin/python -m compileall -q app tests`: **exit `0`**
   - `.venv/bin/python -m pip check`: **`No broken requirements found.`** (exit `0`)
+
+---
+
+## Integration Readiness Audit Update — 2026-12-19
+
+- **Deliverable:** Created `docs/ML_INTEGRATION_READINESS.md` covering Member 3's 9 predictor questions, `H1`/`H3`/`H6` horizon semantics, `FG-016` same-day journey identity audit, replay/weather ownership boundaries, `FG-009` schema compatibility, and required M1/M3 approvals.
+- **Verification (`backend/.venv` from `backend/`):** `113 passed, 1 warning in 1.94s`, `compileall` exit `0`, `pip check` exit `0`.
+- **Status:** `Contract 3` remains `DRAFT`; `FG-013`/`FG-014`/`FG-015` not started; real `FG-017` dataset parity remains unverified.

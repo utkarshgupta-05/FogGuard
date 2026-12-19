@@ -147,7 +147,7 @@ def journey_to_h1_segment_records(
         if curr.actual_departure is None or not _is_finite_number(curr.departure_delay_min):
             continue
         # Reject naive timestamps loudly rather than assuming UTC.
-        to_utc_timestamp(curr.actual_departure, "curr.actual_departure")
+        curr_dep_utc = to_utc_timestamp(curr.actual_departure, "curr.actual_departure")
 
         # Target stop arrival must be genuinely reported_actual with valid timestamp and delay.
         if (
@@ -158,6 +158,13 @@ def journey_to_h1_segment_records(
         if target.actual_arrival is None or not _is_finite_number(target.arrival_delay_min):
             continue
         target_arr_utc = to_utc_timestamp(target.actual_arrival, "target.actual_arrival")
+
+        if target_arr_utc < curr_dep_utc:
+            raise ValueError(
+                f"Clock skew / inconsistent timestamps in journey {train_number} "
+                f"({journey_date}) at seq {curr.sequence}->{target.sequence}: "
+                f"target.actual_arrival precedes curr.actual_departure."
+            )
 
         segment_records.append(
             HistoricalSegmentRecord(
@@ -171,6 +178,7 @@ def journey_to_h1_segment_records(
                 journey_date=journey_date,  # type: ignore[arg-type]
                 curr_seq=curr.sequence,
                 target_seq=target.sequence,
+                curr_actual_dep_utc=curr_dep_utc,
             )
         )
 

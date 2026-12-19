@@ -40,6 +40,7 @@ class HistoricalSegmentRecord:
     journey_date: str | None = None
     curr_seq: int | None = None
     target_seq: int | None = None
+    curr_actual_dep_utc: datetime | None = None
 
 
 @dataclass(frozen=True)

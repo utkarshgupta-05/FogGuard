@@ -181,3 +181,31 @@
 - Personal fork (`Pushkar881/FogGuard`) returned HTTP `404` on unauthenticated probe and HTTPS auth is not configured on this machine; only upstream `origin` (`https://github.com/utkarshgupta-05/FogGuard.git`) is configured. No push or PR created.
 - No `FG-013`, `FG-014`, or `FG-015` work started.
 - No report-availability-aware historical causality claim is made.
+
+---
+
+## FG-016 Leakage Safeguards Update — 2026-12-19
+
+- **Status:** `FG-016` = **implemented; locally tested (`112 passed`); committed locally; pending integration review** *(not pushed, not merged).*
+- **Branch:** `feature/member-2-ml` (preserving `130bf6d`, `d63f5c8`, `445b218`, and `f32b47b`).
+
+### Safeguards Implemented
+- **Same-journey self-leakage protection:** `HistoryIndex` now stores canonical `YYYY-MM-DD` `journey_date` values alongside arrival timestamps and deltas; `query_prior_deltas(..., exclude_journey_date=...)` filters out observations from the current journey, and `H1Predictor.predict()` passes `exclude_journey_date=journey_date`.
+- **Clock-skew protection:** Added optional `curr_actual_dep_utc` to `HistoricalSegmentRecord` (forwarded by `adapter.py`) and rejected `target_actual_arr_utc < curr_actual_dep_utc` in both `HistoryIndex.from_records()` and `adapter.py`.
+- **Leakage guard module:** Added `backend/app/services/ml/leakage_guard.py` (`validate_issue_time_utc`, `assert_strictly_prior_arrival`, `assert_no_clock_skew`, `is_same_journey`) with zero FastAPI/Pydantic imports.
+- **Preserved invariants:** `searchsorted(..., side="left")` strict `<` cutoff, UTC nanosecond precision, 3-sample threshold, `persistence_fallback` for 0–2 samples, sequence-aware repeated-segment identity, unclamped negatives, and weather exclusion (`uses_weather_features=False`).
+- **Causal limitation:** NTES Parquet lacks report publication timestamps; causality is strictly timestamp-based and does **not** claim report-availability-aware causality.
+
+### Verification (`backend/.venv` from `backend/`)
+- `tests/ml/test_h1_predictor.py`: **`75 passed in 0.84s`** (exit `0`)
+- `tests/ml/test_journey_adapter.py`: **`23 passed in 0.72s`** (exit `0`)
+- `tests/ml/test_leakage_guard.py`: **`7 passed in 0.75s`** (exit `0`)
+- `tests/test_health.py`: **`3 passed, 1 warning in 0.20s`** (exit `0`; `StarletteDeprecationWarning`)
+- `tests/test_repositories.py`: **`4 passed in 0.36s`** (exit `0`)
+- Full suite (`python -m pytest -q`): **`112 passed, 1 warning in 1.92s`** (exit `0`)
+- `python -m compileall -q app tests`: **exit `0`**
+- `python -m pip check`: **`No broken requirements found.`** (exit `0`)
+
+### Deferred
+- `FG-017` Task 4 dataset parity validation remains outstanding pending dataset availability.
+- `Contract 3` remains `DRAFT`; station alias merging remains inactive pending M1/M3 approval.

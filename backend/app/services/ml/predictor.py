@@ -182,6 +182,7 @@ class H1Predictor:
             curr_station=curr_station,
             target_station=target_code,
             prediction_issue_time_utc=issue_utc,
+            exclude_journey_date=journey_date,
         )
 
         limitations: list[str] = []

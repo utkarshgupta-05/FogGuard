@@ -180,14 +180,19 @@ class HistoryIndex:
         prior.target_actual_arr_utc < prediction_issue_time_utc
     """
 
-    def __init__(self, buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray]]) -> None:
-        self._buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray]] = {}
-        for key, (ts_arr, delta_arr) in buckets.items():
+    def __init__(
+        self,
+        buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray, np.ndarray]],
+    ) -> None:
+        self._buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        for key, (ts_arr, delta_arr, jd_arr) in buckets.items():
             ts_copy = np.array(ts_arr, dtype=np.int64, copy=True)
             delta_copy = np.array(delta_arr, dtype=np.float64, copy=True)
+            jd_copy = np.array(jd_arr, dtype=object, copy=True)
             ts_copy.setflags(write=False)
             delta_copy.setflags(write=False)
-            self._buckets[key] = (ts_copy, delta_copy)
+            jd_copy.setflags(write=False)
+            self._buckets[key] = (ts_copy, delta_copy, jd_copy)
 
     @property
     def segment_count(self) -> int:
@@ -197,7 +202,7 @@ class HistoryIndex:
     @property
     def record_count(self) -> int:
         """Total number of indexed H1 historical observations."""
-        return sum(int(ts_arr.shape[0]) for ts_arr, _ in self._buckets.values())
+        return sum(int(ts_arr.shape[0]) for ts_arr, _, _ in self._buckets.values())
 
     @classmethod
     def empty(cls) -> "HistoryIndex":
@@ -223,7 +228,7 @@ class HistoryIndex:
         - If journey_date is missing on either record sharing (segment, target_actual_arr_utc)
           -> raises ValueError (conservative timestamp-based guard).
         """
-        grouped: dict[SegmentKey, list[tuple[int, float]]] = defaultdict(list)
+        grouped: dict[SegmentKey, list[tuple[int, float, str | None]]] = defaultdict(list)
         seen_occurrences: set[tuple[SegmentKey, str, int, int]] = set()
         seen_dated_seqs: dict[tuple[SegmentKey, str], set[tuple[int, int] | None]] = defaultdict(set)
         seen_arrival_dates: dict[tuple[SegmentKey, int], set[str | None]] = defaultdict(set)
@@ -245,6 +250,16 @@ class HistoryIndex:
             arr_ts_ns = to_utc_ns(
                 rec.target_actual_arr_utc, f"records[{idx}].target_actual_arr_utc"
             )
+            if rec.curr_actual_dep_utc is not None:
+                dep_ts_ns = to_utc_ns(
+                    rec.curr_actual_dep_utc, f"records[{idx}].curr_actual_dep_utc"
+                )
+                if arr_ts_ns < dep_ts_ns:
+                    raise ValueError(
+                        f"records[{idx}]: clock skew / inconsistent timestamps: "
+                        f"target_actual_arr_utc ({arr_ts_ns}) precedes "
+                        f"curr_actual_dep_utc ({dep_ts_ns})."
+                    )
             journey_date = _normalize_optional_journey_date(rec.journey_date)
             curr_seq = _validate_optional_seq(rec.curr_seq, f"records[{idx}].curr_seq")
             target_seq = _validate_optional_seq(rec.target_seq, f"records[{idx}].target_seq")
@@ -305,14 +320,15 @@ class HistoryIndex:
 
             # Task 4 delta identity: target_arr_delay_min - curr_dep_delay_min (full precision).
             delta = target_arr_delay - curr_dep_delay
-            grouped[key].append((arr_ts_ns, delta))
+            grouped[key].append((arr_ts_ns, delta, journey_date))
 
-        buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray]] = {}
+        buckets: dict[SegmentKey, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         for key, items in grouped.items():
             ts_arr = np.array([item[0] for item in items], dtype=np.int64)
             delta_arr = np.array([item[1] for item in items], dtype=np.float64)
+            jd_arr = np.array([item[2] for item in items], dtype=object)
             order = np.argsort(ts_arr, kind="mergesort")
-            buckets[key] = (ts_arr[order], delta_arr[order])
+            buckets[key] = (ts_arr[order], delta_arr[order], jd_arr[order])
 
         return cls(buckets)
 
@@ -365,10 +381,14 @@ class HistoryIndex:
         curr_station: str,
         target_station: str,
         prediction_issue_time_utc: datetime,
+        exclude_journey_date: object | None = None,
     ) -> tuple[int, float | None]:
         """Return (prior_sample_count, median_delta_or_none) strictly before issue time.
 
-        Enforces: prior.target_actual_arr_utc < prediction_issue_time_utc.
+        Enforces:
+        - prior.target_actual_arr_utc < prediction_issue_time_utc
+        - when exclude_journey_date is provided, excludes observations from that same
+          canonical journey_date (same-journey self-leakage protection).
         Returns median_delta=None when prior_sample_count < MIN_HIST_SAMPLES (3).
         """
         norm_horizon = normalize_horizon(horizon)
@@ -382,17 +402,24 @@ class HistoryIndex:
             normalize_station_code(target_station),
         )
         issue_ns = to_utc_ns(prediction_issue_time_utc, "prediction_issue_time_utc")
+        excl_jd = _normalize_optional_journey_date(exclude_journey_date)
 
         bucket = self._buckets.get(key)
         if bucket is None:
             return 0, None
 
-        ts_arr, delta_arr = bucket
+        ts_arr, delta_arr, jd_arr = bucket
         # side="left" returns the first index where ts_arr[i] >= issue_ns,
         # so delta_arr[:pos] strictly satisfies prior.target_actual_arr_utc < issue_ns.
         pos = int(np.searchsorted(ts_arr, issue_ns, side="left"))
-        if pos < MIN_HIST_SAMPLES:
-            return pos, None
+        eligible_deltas = delta_arr[:pos]
+        if excl_jd is not None and pos > 0:
+            mask = jd_arr[:pos] != excl_jd
+            eligible_deltas = eligible_deltas[mask]
 
-        median_delta = float(np.median(delta_arr[:pos]))
-        return pos, median_delta
+        count = int(eligible_deltas.shape[0])
+        if count < MIN_HIST_SAMPLES:
+            return count, None
+
+        median_delta = float(np.median(eligible_deltas))
+        return count, median_delta

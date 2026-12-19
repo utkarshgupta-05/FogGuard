@@ -38,6 +38,8 @@ class HistoricalSegmentRecord:
     target_arr_delay_min: float
     target_actual_arr_utc: datetime
     journey_date: str | None = None
+    curr_seq: int | None = None
+    target_seq: int | None = None
 
 
 @dataclass(frozen=True)

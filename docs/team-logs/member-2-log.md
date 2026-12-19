@@ -131,3 +131,53 @@
 - Station alias merging (`AYC`/`FD`, `DDU`/`MGS`) remains pending shared Member 1 / Member 3 approval; aliases are not activated.
 - `Contract 3 — Delay Prediction` remains unapproved; no shared contract changes were made.
 - The predictor does not claim report-availability-aware historical causality.
+
+---
+
+## FG-012 Integration Hardening Update — 2026-12-19
+
+- **Status:** `FG-012` = **implemented; full `backend/.venv` suite passing (`105 passed`); local commit only; pending personal fork verification & PR authorization** *(not pushed, not merged).*
+- **Branch:** `feature/member-2-ml` (preserving `130bf6d`, merge `d63f5c8`, and `445b218` untouched).
+
+### 1. Direct Runtime Dependencies (`backend/requirements.txt`)
+- Added compatible-release pins matching `backend/requirements.txt` conventions (no duplicate declarations, no unrelated version changes):
+  - `numpy~=2.5.5`
+  - `pandas~=3.1.2`
+- **Rationale:** `numpy` and `pandas` are direct runtime dependencies of `backend/app/services/ml/history_index.py` (nanosecond UTC timestamp handling, `np.searchsorted`, `np.median`, DataFrame ingestion) and `adapter.py` (transitive via `history_index.py`); neither was installed directly or transitively by `FG-007` packages (`pyarrow==23.0.1` does not pull them in).
+- **Installed & verified in `backend/.venv` (`CPython 3.14.4`):** `fastapi==0.168.3`, `uvicorn==0.58.0`, `pydantic==2.14.4`, `pytest==9.2.0`, `httpx==0.29.0`, `pyarrow==23.0.1`, `numpy==2.5.5`, `pandas==3.1.2` (plus transitive `python-dateutil==4.0.0`, `tzdata==2026.6`).
+- `python -m pip check`: **`No broken requirements found.`**
+
+### 2. Repeated Directed Segment Handling
+- **Internal schema adjustment only:** Added optional `curr_seq: int | None = None` and `target_seq: int | None = None` fields to internal dataclass `HistoricalSegmentRecord` in `backend/app/services/ml/types.py`. **No canonical `FG-009` schemas (`backend/app/schemas/railway.py`) or shared API contracts were modified.**
+- **Occurrence uniqueness vs prediction grouping:**
+  - Prediction aggregation key (`SegmentKey`) remains `(horizon, train_number, curr_station, target_station)`. Occurrence identity is strictly for uniqueness, **not** a new grouping dimension.
+  - `(curr_seq, target_seq)` must be supplied together or both omitted; for `H1`, `target_seq` must equal `curr_seq + 1` (1-based integers `>= 1`).
+  - Same segment + canonical `journey_date` with **distinct** `(curr_seq, target_seq)` pairs are retained separately and both contribute to historical median aggregation when strictly earlier than `prediction_issue_time_utc`.
+  - Same segment + `journey_date` + `(curr_seq, target_seq)` is rejected as a true duplicate (`ValueError`).
+  - Conservative guards preserved when `curr_seq`/`target_seq` or `journey_date` are omitted on either colliding record (symmetric in both insertion orders).
+  - `HistoryIndex.from_dataframe` reads optional `curr_seq`/`target_seq` columns without changing `REQUIRED_HISTORY_COLUMNS`.
+  - `adapter.py` forwards `curr_seq=curr.sequence` and `target_seq=target.sequence`.
+
+### 3. Regression Tests Added
+- `backend/tests/ml/test_h1_predictor.py`: `test_history_index_occurrence_identity_and_true_duplicates` (distinct occurrences retained in one segment bucket, DataFrame parity with optional sequence columns, true duplicate rejection, sequenced-vs-unsequenced collision in both orders, partial sequence pair and non-H1 sequence delta rejection).
+- `backend/tests/ml/test_journey_adapter.py`:
+  - `test_repeated_directed_segment_in_same_journey_retained_and_aggregated`
+  - `test_repeated_directed_segment_strict_cutoff_and_threshold`
+
+### 4. Exact Verification Results (`backend/.venv` from `backend/`, exit status `0` on all commands)
+- `.venv/bin/python -m pytest tests/ml/test_h1_predictor.py -q`: **`75 passed in 0.86s`** (exit `0`)
+- `.venv/bin/python -m pytest tests/ml/test_journey_adapter.py -q`: **`23 passed in 0.76s`** (exit `0`)
+- `.venv/bin/python -m pytest tests/test_health.py -q`: **`3 passed, 1 warning in 0.21s`** (exit `0`; `StarletteDeprecationWarning` on `httpx` with `starlette.testclient`)
+- `.venv/bin/python -m pytest tests/test_repositories.py -q`: **`4 passed in 0.37s`** (exit `0`)
+- `.venv/bin/python -m pytest -v`: **`105 passed, 1 warning in 1.51s`** (exit `0`; `0` failed, `0` skipped, `0` errors)
+- `.venv/bin/python -m compileall -q app tests`: **exit `0`**
+- `.venv/bin/python -m pip check`: **`No broken requirements found.`** (exit `0`)
+
+### 5. Remaining Limitations, Remote Status & Deferred Work
+- `FG-016` (same-journey clock-skew / self-leakage defense-in-depth guard) remains **outstanding**.
+- `FG-017` (full Task 4 dataset parity validation) remains **outstanding** (dataset absent locally).
+- `Contract 3 — Delay Prediction` remains **`DRAFT — NOT YET APPROVED`**.
+- Station alias merging (`AYC`/`FD`, `DDU`/`MGS`) remains inactive pending shared M1/M3 approval.
+- Personal fork (`Pushkar881/FogGuard`) returned HTTP `404` on unauthenticated probe and HTTPS auth is not configured on this machine; only upstream `origin` (`https://github.com/utkarshgupta-05/FogGuard.git`) is configured. No push or PR created.
+- No `FG-013`, `FG-014`, or `FG-015` work started.
+- No report-availability-aware historical causality claim is made.

@@ -318,6 +318,190 @@ def test_adapter_to_predictor_enforces_strict_cutoff() -> None:
     assert result.uses_weather_features is False
 
 
+def test_repeated_directed_segment_in_same_journey_retained_and_aggregated() -> None:
+    # Journey revisits LKO -> GD twice: seq 1->2 (delta +2) and seq 4->5 (delta +6)
+    revisit_journey = _FakeJourney(
+        train_number="15274",
+        start_date=date(2026, 12, 8),
+        status="completed",
+        observations=(
+            _FakeStop(
+                sequence=1,
+                station_code="LKO",
+                actual_departure=ISSUE_TIME - timedelta(hours=30),
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=2,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME - timedelta(hours=28),
+                actual_departure=ISSUE_TIME - timedelta(hours=27, minutes=50),
+                arrival_delay_min=12.0,  # delta +2
+                departure_delay_min=12.0,
+            ),
+            _FakeStop(
+                sequence=3,
+                station_code="STP",
+                actual_arrival=ISSUE_TIME - timedelta(hours=26),
+                actual_departure=ISSUE_TIME - timedelta(hours=25, minutes=50),
+                arrival_delay_min=14.0,
+                departure_delay_min=14.0,
+            ),
+            _FakeStop(
+                sequence=4,
+                station_code="LKO",
+                actual_arrival=ISSUE_TIME - timedelta(hours=24),
+                actual_departure=ISSUE_TIME - timedelta(hours=23, minutes=50),
+                arrival_delay_min=15.0,
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=5,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME - timedelta(hours=22),
+                arrival_delay_min=16.0,  # delta +6
+            ),
+        ),
+    )
+    records = journey_to_h1_segment_records(revisit_journey)
+    lko_gd = [r for r in records if (r.curr_station, r.target_station) == ("LKO", "GD")]
+    assert [(r.curr_seq, r.target_seq) for r in lko_gd] == [(1, 2), (4, 5)]
+
+    # Add 1 more LKO->GD observation from next day (delta +4) -> 3 eligible samples in ONE segment bucket!
+    next_day = _FakeJourney(
+        train_number="15274",
+        start_date=date(2026, 12, 9),
+        status="completed",
+        observations=(
+            _FakeStop(
+                sequence=1,
+                station_code="LKO",
+                actual_departure=ISSUE_TIME - timedelta(hours=10),
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=2,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME - timedelta(hours=8),
+                arrival_delay_min=14.0,  # delta +4
+            ),
+        ),
+    )
+    index = build_h1_history_index_from_journeys([revisit_journey, next_day])
+    # Occurrence identity does NOT create extra segment buckets:
+    # 3 distinct segments: LKO->GD (3 records), GD->STP (1), STP->LKO (1)
+    assert index.segment_count == 3
+    assert index.record_count == 5
+
+    res = H1Predictor(index).predict(
+        PredictionRequest(
+            train_number="15274",
+            journey_date="2026-12-10",
+            current_station_code="LKO",
+            current_sequence=1,
+            total_stops=2,
+            target_station=StationRef(2, "GD"),
+            current_observed_dep_delay_min=20.0,
+            prediction_issue_time_utc=ISSUE_TIME,
+            current_arr_delay_min=None,
+        )
+    )
+    assert res.available is True
+    assert res.prediction_method == METHOD_HIST_ADJ_PERSISTENCE
+    assert res.historical_sample_count == 3
+    assert res.historical_delta_median_min == pytest.approx(4.0)  # median([2, 6, 4])
+    assert res.predicted_delay_min == pytest.approx(24.0)
+
+
+def test_repeated_directed_segment_strict_cutoff_and_threshold() -> None:
+    # Same journey has 2 LKO->GD traversals:
+    # - seq 1->2 arrives before ISSUE_TIME (eligible)
+    # - seq 4->5 arrives AT ISSUE_TIME (excluded by strict < cutoff)
+    # Plus 1 prior day -> only 2 eligible samples -> must use persistence_fallback!
+    from app.services.ml import METHOD_PERSISTENCE_FALLBACK
+
+    revisit_boundary = _FakeJourney(
+        train_number="15274",
+        start_date=date(2026, 12, 9),
+        status="completed",
+        observations=(
+            _FakeStop(
+                sequence=1,
+                station_code="LKO",
+                actual_departure=ISSUE_TIME - timedelta(hours=6),
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=2,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME - timedelta(hours=4),
+                actual_departure=ISSUE_TIME - timedelta(hours=3, minutes=50),
+                arrival_delay_min=12.0,
+                departure_delay_min=12.0,
+            ),
+            _FakeStop(
+                sequence=3,
+                station_code="STP",
+                actual_arrival=ISSUE_TIME - timedelta(hours=2),
+                actual_departure=ISSUE_TIME - timedelta(hours=1, minutes=50),
+                arrival_delay_min=14.0,
+                departure_delay_min=14.0,
+            ),
+            _FakeStop(
+                sequence=4,
+                station_code="LKO",
+                actual_arrival=ISSUE_TIME - timedelta(hours=1),
+                actual_departure=ISSUE_TIME - timedelta(minutes=30),
+                arrival_delay_min=15.0,
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=5,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME,  # exact equality -> EXCLUDED
+                arrival_delay_min=999.0,
+            ),
+        ),
+    )
+    prior_day = _FakeJourney(
+        train_number="15274",
+        start_date=date(2026, 12, 8),
+        status="completed",
+        observations=(
+            _FakeStop(
+                sequence=1,
+                station_code="LKO",
+                actual_departure=ISSUE_TIME - timedelta(hours=30),
+                departure_delay_min=10.0,
+            ),
+            _FakeStop(
+                sequence=2,
+                station_code="GD",
+                actual_arrival=ISSUE_TIME - timedelta(hours=28),
+                arrival_delay_min=15.0,
+            ),
+        ),
+    )
+    index = build_h1_history_index_from_journeys([prior_day, revisit_boundary])
+    res = H1Predictor(index).predict(
+        PredictionRequest(
+            train_number="15274",
+            journey_date="2026-12-10",
+            current_station_code="LKO",
+            current_sequence=1,
+            total_stops=2,
+            target_station=StationRef(2, "GD"),
+            current_observed_dep_delay_min=25.0,
+            prediction_issue_time_utc=ISSUE_TIME,
+            current_arr_delay_min=None,
+        )
+    )
+    assert res.available is True
+    assert res.prediction_method == METHOD_PERSISTENCE_FALLBACK
+    assert res.historical_sample_count == 2
+    assert res.predicted_delay_min == pytest.approx(25.0)
+
+
 def test_adapter_does_not_import_pydantic_or_fastapi() -> None:
     from pathlib import Path
 

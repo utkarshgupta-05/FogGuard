@@ -8,3 +8,8 @@ pydantic~=2.14.4
 pytest~=9.2.0
 httpx~=0.29.0
 pyarrow~=23.0.1
+
+# Direct ML runtime dependencies (FG-012: history_index, predictor, adapter)
+# Compatible with pyarrow~=23.0.1 on Python 3.14.4 (verified via pip check)
+numpy~=2.5.5
+pandas~=3.1.2

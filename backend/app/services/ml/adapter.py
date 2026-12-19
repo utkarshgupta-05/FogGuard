@@ -169,6 +169,8 @@ def journey_to_h1_segment_records(
                 target_arr_delay_min=float(target.arrival_delay_min),  # type: ignore[arg-type]
                 target_actual_arr_utc=target_arr_utc,
                 journey_date=journey_date,  # type: ignore[arg-type]
+                curr_seq=curr.sequence,
+                target_seq=target.sequence,
             )
         )
 

@@ -989,3 +989,141 @@ def test_public_import_does_not_load_fastapi_or_pydantic() -> None:
         check=False,
     )
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+
+
+def test_history_index_occurrence_identity_and_true_duplicates() -> None:
+    # Two distinct occurrences of LKO -> BBK on same train & journey_date (seq 2->3 and seq 5->6)
+    occ1 = HistoricalSegmentRecord(
+        horizon="H1",
+        train_number="15274",
+        curr_station="LKO",
+        target_station="BBK",
+        curr_dep_delay_min=10.0,
+        target_arr_delay_min=12.0,  # +2
+        target_actual_arr_utc=ISSUE_TIME - timedelta(hours=30),
+        journey_date="2026-12-08",
+        curr_seq=2,
+        target_seq=3,
+    )
+    occ2 = HistoricalSegmentRecord(
+        horizon="H1",
+        train_number="15274",
+        curr_station="LKO",
+        target_station="BBK",
+        curr_dep_delay_min=10.0,
+        target_arr_delay_min=16.0,  # +6
+        target_actual_arr_utc=ISSUE_TIME - timedelta(hours=24),
+        journey_date="2026-12-08",
+        curr_seq=5,
+        target_seq=6,
+    )
+    occ_next_day = HistoricalSegmentRecord(
+        horizon="H1",
+        train_number="15274",
+        curr_station="LKO",
+        target_station="BBK",
+        curr_dep_delay_min=10.0,
+        target_arr_delay_min=14.0,  # +4
+        target_actual_arr_utc=ISSUE_TIME - timedelta(hours=10),
+        journey_date="2026-12-09",
+        curr_seq=2,
+        target_seq=3,
+    )
+    index = HistoryIndex.from_records([occ1, occ2, occ_next_day])
+    assert index.segment_count == 1
+    assert index.record_count == 3
+
+    res = H1Predictor(index).predict(_make_request(current_observed_dep_delay_min=20.0))
+    assert res.prediction_method == METHOD_HIST_ADJ_PERSISTENCE
+    assert res.historical_sample_count == 3
+    assert res.predicted_delay_min == pytest.approx(24.0)
+
+    # DataFrame parity with optional curr_seq / target_seq columns
+    df = pd.DataFrame(
+        [
+            {
+                "horizon": r.horizon,
+                "train_number": r.train_number,
+                "curr_station": r.curr_station,
+                "target_station": r.target_station,
+                "curr_dep_delay_min": r.curr_dep_delay_min,
+                "target_arr_delay_min": r.target_arr_delay_min,
+                "target_actual_arr_utc": r.target_actual_arr_utc,
+                "journey_date": r.journey_date,
+                "curr_seq": r.curr_seq,
+                "target_seq": r.target_seq,
+            }
+            for r in (occ1, occ2, occ_next_day)
+        ]
+    )
+    assert H1Predictor(HistoryIndex.from_dataframe(df)).predict(
+        _make_request(current_observed_dep_delay_min=20.0)
+    ) == res
+
+    # True duplicate of the exact same occurrence (same segment, journey_date, seq 2->3) rejected
+    dup_occ1 = HistoricalSegmentRecord(
+        horizon="H1",
+        train_number="15274",
+        curr_station="LKO",
+        target_station="BBK",
+        curr_dep_delay_min=10.0,
+        target_arr_delay_min=20.0,
+        target_actual_arr_utc=ISSUE_TIME - timedelta(hours=29),
+        journey_date="2026-12-08",
+        curr_seq=2,
+        target_seq=3,
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        HistoryIndex.from_records([occ1, dup_occ1])
+
+    # Sequenced vs unsequenced collision on same journey_date rejected in both orders
+    unseq = HistoricalSegmentRecord(
+        horizon="H1",
+        train_number="15274",
+        curr_station="LKO",
+        target_station="BBK",
+        curr_dep_delay_min=10.0,
+        target_arr_delay_min=14.0,
+        target_actual_arr_utc=ISSUE_TIME - timedelta(hours=20),
+        journey_date="2026-12-08",
+    )
+    with pytest.raises(ValueError, match="Duplicate"):
+        HistoryIndex.from_records([occ1, unseq])
+    with pytest.raises(ValueError, match="Duplicate"):
+        HistoryIndex.from_records([unseq, occ1])
+
+    # Partial sequence pair and non-H1 sequence delta rejected
+    with pytest.raises(ValueError, match="both be provided"):
+        HistoryIndex.from_records(
+            [
+                HistoricalSegmentRecord(
+                    horizon="H1",
+                    train_number="15274",
+                    curr_station="LKO",
+                    target_station="BBK",
+                    curr_dep_delay_min=10.0,
+                    target_arr_delay_min=12.0,
+                    target_actual_arr_utc=ISSUE_TIME - timedelta(hours=24),
+                    journey_date="2026-12-08",
+                    curr_seq=2,
+                    target_seq=None,
+                )
+            ]
+        )
+    with pytest.raises(ValueError, match="target_seq == curr_seq \\+ 1"):
+        HistoryIndex.from_records(
+            [
+                HistoricalSegmentRecord(
+                    horizon="H1",
+                    train_number="15274",
+                    curr_station="LKO",
+                    target_station="BBK",
+                    curr_dep_delay_min=10.0,
+                    target_arr_delay_min=12.0,
+                    target_actual_arr_utc=ISSUE_TIME - timedelta(hours=24),
+                    journey_date="2026-12-08",
+                    curr_seq=2,
+                    target_seq=4,
+                )
+            ]
+        )

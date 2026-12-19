@@ -132,6 +132,15 @@ def to_utc_ns(value: object, field_name: str = "timestamp") -> int:
     return int(to_utc_timestamp(value, field_name=field_name).value)
 
 
+def _validate_optional_seq(value: object, field_name: str) -> int | None:
+    """Validate optional 1-based stop sequence number."""
+    if _is_missing_scalar(value):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"{field_name} must be a 1-based integer >= 1 or None, got {value!r}.")
+    return value
+
+
 def _normalize_optional_journey_date(value: object) -> str | None:
     """Canonicalize str, date, datetime, or pd.Timestamp journey_date to YYYY-MM-DD."""
     if _is_missing_scalar(value):
@@ -200,15 +209,23 @@ class HistoryIndex:
         """Build an H1 HistoryIndex from injected HistoricalSegmentRecord objects.
 
         Non-H1 records are ignored so other horizons cannot contaminate H1 lookups.
-        Duplicate detection:
-        - Same segment + same canonical journey_date (when provided) -> raises ValueError.
+        Occurrence uniqueness & duplicate detection (does NOT alter prediction grouping key):
+        - Grouping/aggregation key remains (horizon, train_number, curr_station, target_station).
+        - Optional (curr_seq, target_seq) must be supplied together or both omitted; when
+          supplied for H1, target_seq must equal curr_seq + 1.
+        - Same segment + journey_date + (curr_seq, target_seq) -> raises ValueError.
+        - Same segment + journey_date with DISTINCT (curr_seq, target_seq) -> ALLOWED
+          (preserves repeated directed segments within one journey).
+        - Same segment + journey_date where either record lacks (curr_seq, target_seq)
+          -> raises ValueError (conservative duplicate guard, symmetric in both orders).
         - Different canonical journey_date values with the same target_actual_arr_utc -> ALLOWED
           (legitimate consecutive-day fog-delayed arrivals).
         - If journey_date is missing on either record sharing (segment, target_actual_arr_utc)
           -> raises ValueError (conservative timestamp-based guard).
         """
         grouped: dict[SegmentKey, list[tuple[int, float]]] = defaultdict(list)
-        seen_journey_keys: set[tuple[SegmentKey, str]] = set()
+        seen_occurrences: set[tuple[SegmentKey, str, int, int]] = set()
+        seen_dated_seqs: dict[tuple[SegmentKey, str], set[tuple[int, int] | None]] = defaultdict(set)
         seen_arrival_dates: dict[tuple[SegmentKey, int], set[str | None]] = defaultdict(set)
 
         for idx, rec in enumerate(records):
@@ -229,24 +246,54 @@ class HistoryIndex:
                 rec.target_actual_arr_utc, f"records[{idx}].target_actual_arr_utc"
             )
             journey_date = _normalize_optional_journey_date(rec.journey_date)
+            curr_seq = _validate_optional_seq(rec.curr_seq, f"records[{idx}].curr_seq")
+            target_seq = _validate_optional_seq(rec.target_seq, f"records[{idx}].target_seq")
+
+            if (curr_seq is None) != (target_seq is None):
+                raise ValueError(
+                    f"records[{idx}]: curr_seq and target_seq must both be provided "
+                    f"or both be None (got curr_seq={curr_seq!r}, target_seq={target_seq!r})."
+                )
+            if curr_seq is not None and target_seq is not None and target_seq != curr_seq + 1:
+                raise ValueError(
+                    f"records[{idx}]: H1 requires target_seq == curr_seq + 1 "
+                    f"({curr_seq + 1}), got {target_seq}."
+                )
 
             key: SegmentKey = (horizon, train_no, curr_station, target_station)
             arr_key = (key, arr_ts_ns)
             existing_dates = seen_arrival_dates[arr_key]
 
             if journey_date is not None:
-                jd_dedup_key = (key, journey_date)
-                if jd_dedup_key in seen_journey_keys:
-                    raise ValueError(
-                        f"Duplicate historical record detected for segment {key} "
-                        f"on journey_date={journey_date!r}."
-                    )
                 if None in existing_dates:
                     raise ValueError(
                         f"Duplicate historical record detected for segment {key} "
                         f"at target_actual_arr_utc_ns={arr_ts_ns} (existing record lacks journey_date)."
                     )
-                seen_journey_keys.add(jd_dedup_key)
+                jd_key = (key, journey_date)
+                existing_seqs = seen_dated_seqs[jd_key]
+                if curr_seq is not None and target_seq is not None:
+                    seq_pair = (curr_seq, target_seq)
+                    occ_key = (key, journey_date, curr_seq, target_seq)
+                    if occ_key in seen_occurrences:
+                        raise ValueError(
+                            f"Duplicate historical record detected for segment {key} "
+                            f"on journey_date={journey_date!r} with seq {curr_seq}->{target_seq}."
+                        )
+                    if None in existing_seqs:
+                        raise ValueError(
+                            f"Duplicate historical record detected for segment {key} "
+                            f"on journey_date={journey_date!r} (existing record lacks sequence)."
+                        )
+                    seen_occurrences.add(occ_key)
+                    existing_seqs.add(seq_pair)
+                else:
+                    if existing_seqs:
+                        raise ValueError(
+                            f"Duplicate historical record detected for segment {key} "
+                            f"on journey_date={journey_date!r}."
+                        )
+                    existing_seqs.add(None)
             else:
                 if existing_dates:
                     raise ValueError(
@@ -284,6 +331,8 @@ class HistoryIndex:
             raise ValueError(f"Missing required history DataFrame columns: {missing_cols}.")
 
         has_journey_date = "journey_date" in df.columns
+        has_curr_seq = "curr_seq" in df.columns
+        has_target_seq = "target_seq" in df.columns
         records: list[HistoricalSegmentRecord] = []
 
         for row in df.to_dict(orient="records"):
@@ -302,6 +351,8 @@ class HistoryIndex:
                     target_arr_delay_min=row["target_arr_delay_min"],
                     target_actual_arr_utc=ts_utc,
                     journey_date=row["journey_date"] if has_journey_date else None,
+                    curr_seq=row["curr_seq"] if has_curr_seq else None,
+                    target_seq=row["target_seq"] if has_target_seq else None,
                 )
             )
 

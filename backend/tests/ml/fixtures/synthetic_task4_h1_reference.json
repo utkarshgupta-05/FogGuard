@@ -1,0 +1,161 @@
+{
+  "_meta": {
+    "label": "SYNTHETIC_REFERENCE_FIXTURE",
+    "warning": "Generated synthetically from the documented Task 4 formula (scripts 14 & 16). NOT derived from real NTES or task4_multihorizon_dataset.parquet data.",
+    "rounding_note": "task4_rounded_delta_median_min reflects Task 4 parquet storage (np.round(median, 2)); runtime predictor preserves full float precision internally."
+  },
+  "history_records": [
+    {
+      "horizon": "H1",
+      "train_number": "15274",
+      "curr_station": "LKO",
+      "target_station": "BBK",
+      "curr_dep_delay_min": 10.0,
+      "target_arr_delay_min": 12.111,
+      "target_actual_arr_utc": "2026-12-06T11:30:00Z",
+      "journey_date": "2026-12-06",
+      "curr_seq": 18,
+      "target_seq": 19
+    },
+    {
+      "horizon": "H1",
+      "train_number": "15274",
+      "curr_station": "LKO",
+      "target_station": "BBK",
+      "curr_dep_delay_min": 15.0,
+      "target_arr_delay_min": 19.222,
+      "target_actual_arr_utc": "2026-12-07T11:30:00Z",
+      "journey_date": "2026-12-07",
+      "curr_seq": 18,
+      "target_seq": 19
+    },
+    {
+      "horizon": "H1",
+      "train_number": "15274",
+      "curr_station": "LKO",
+      "target_station": "BBK",
+      "curr_dep_delay_min": 20.0,
+      "target_arr_delay_min": 26.333,
+      "target_actual_arr_utc": "2026-12-08T11:30:00Z",
+      "journey_date": "2026-12-08",
+      "curr_seq": 18,
+      "target_seq": 19
+    },
+    {
+      "horizon": "H1",
+      "train_number": "13010",
+      "curr_station": "MB",
+      "target_station": "BE",
+      "curr_dep_delay_min": 10.0,
+      "target_arr_delay_min": 0.0,
+      "target_actual_arr_utc": "2026-12-06T08:00:00Z",
+      "journey_date": "2026-12-06",
+      "curr_seq": 10,
+      "target_seq": 11
+    },
+    {
+      "horizon": "H1",
+      "train_number": "13010",
+      "curr_station": "MB",
+      "target_station": "BE",
+      "curr_dep_delay_min": 12.0,
+      "target_arr_delay_min": -3.0,
+      "target_actual_arr_utc": "2026-12-07T08:00:00Z",
+      "journey_date": "2026-12-07",
+      "curr_seq": 10,
+      "target_seq": 11
+    },
+    {
+      "horizon": "H1",
+      "train_number": "13010",
+      "curr_station": "MB",
+      "target_station": "BE",
+      "curr_dep_delay_min": 15.0,
+      "target_arr_delay_min": 3.0,
+      "target_actual_arr_utc": "2026-12-08T08:00:00Z",
+      "journey_date": "2026-12-08",
+      "curr_seq": 10,
+      "target_seq": 11
+    },
+    {
+      "horizon": "H1",
+      "train_number": "13020",
+      "curr_station": "GKP",
+      "target_station": "SV",
+      "curr_dep_delay_min": 5.0,
+      "target_arr_delay_min": 9.0,
+      "target_actual_arr_utc": "2026-12-07T10:00:00Z",
+      "journey_date": "2026-12-07",
+      "curr_seq": 20,
+      "target_seq": 21
+    },
+    {
+      "horizon": "H1",
+      "train_number": "13020",
+      "curr_station": "GKP",
+      "target_station": "SV",
+      "curr_dep_delay_min": 8.0,
+      "target_arr_delay_min": 14.0,
+      "target_actual_arr_utc": "2026-12-08T10:00:00Z",
+      "journey_date": "2026-12-08",
+      "curr_seq": 20,
+      "target_seq": 21
+    }
+  ],
+  "cases": [
+    {
+      "name": "15274_LKO_BBK_exact_3_samples_fractional_precision",
+      "train_number": "15274",
+      "journey_date": "2026-12-09",
+      "curr_station": "LKO",
+      "curr_seq": 18,
+      "total_stops": 47,
+      "target_seq": 19,
+      "target_station": "BBK",
+      "curr_dep_delay_min": 30.0,
+      "prediction_issue_time_utc": "2026-12-09T12:00:00Z",
+      "expected_sample_count": 3,
+      "expected_method": "2_hist_segment_adj_persistence",
+      "expected_exact_delta_median_min": 4.222,
+      "task4_rounded_delta_median_min": 4.22,
+      "expected_exact_predicted_delay_min": 34.222,
+      "task4_rounded_predicted_delay_min": 34.22
+    },
+    {
+      "name": "13010_MB_BE_negative_adjustment_unclamped",
+      "train_number": "13010",
+      "journey_date": "2026-12-09",
+      "curr_station": "MB",
+      "curr_seq": 10,
+      "total_stops": 35,
+      "target_seq": 11,
+      "target_station": "BE",
+      "curr_dep_delay_min": 5.0,
+      "prediction_issue_time_utc": "2026-12-09T10:00:00Z",
+      "expected_sample_count": 3,
+      "expected_method": "2_hist_segment_adj_persistence",
+      "expected_exact_delta_median_min": -12.0,
+      "task4_rounded_delta_median_min": -12.0,
+      "expected_exact_predicted_delay_min": -7.0,
+      "task4_rounded_predicted_delay_min": -7.0
+    },
+    {
+      "name": "13020_GKP_SV_sparse_2_samples_fallback",
+      "train_number": "13020",
+      "journey_date": "2026-12-09",
+      "curr_station": "GKP",
+      "curr_seq": 20,
+      "total_stops": 40,
+      "target_seq": 21,
+      "target_station": "SV",
+      "curr_dep_delay_min": 18.0,
+      "prediction_issue_time_utc": "2026-12-09T12:00:00Z",
+      "expected_sample_count": 2,
+      "expected_method": "persistence_fallback",
+      "expected_exact_delta_median_min": null,
+      "task4_rounded_delta_median_min": null,
+      "expected_exact_predicted_delay_min": 18.0,
+      "task4_rounded_predicted_delay_min": 18.0
+    }
+  ]
+}
